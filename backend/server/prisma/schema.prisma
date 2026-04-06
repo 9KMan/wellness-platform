@@ -1,0 +1,183 @@
+// Wellness Platform - Database Schema
+// PostgreSQL + pgvector
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// User & Authentication
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  password      String
+  name          String?
+  avatarUrl     String?
+  role          UserRole  @default(USER)
+  
+  // Preferences
+  goals         Json?     // { weight?: boolean, energy?: boolean, sleep?: boolean, focus?: boolean }
+  healthConditions Json?   // optional health conditions
+  activityLevel ActivityLevel @default(MODERATE)
+  
+  // Protocol state
+  currentDay    Int       @default(1)  // 1-30
+  startDate     DateTime  @default(now())
+  
+  // Timestamps
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relations
+  dailyActions  DailyAction[]
+  pillarProgress PillarProgress[]
+  chatMessages  ChatMessage[]
+  protocolStates ProtocolState[]
+  notifications  Notification[]
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ActivityLevel {
+  SEDENTARY
+  LIGHT
+  MODERATE
+  ACTIVE
+  VERY_ACTIVE
+}
+
+// Daily Actions (5 micro-actions per day)
+model DailyAction {
+  id          String    @id @default(uuid())
+  userId      String
+  day         Int       // 1-30
+  pillar      Pillar
+  actionType  String    // e.g., "meditation", "stretching", "meal"
+  title       String
+  description String?
+  duration    Int?      // minutes
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  skipped     Boolean   @default(false)
+  skipReason  String?
+  
+  createdAt   DateTime  @default(now())
+  
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, day, pillar, actionType])
+  @@index([userId, day])
+}
+
+enum Pillar {
+  RECOVERY    // sleep, meditation
+  MOVEMENT    // strength, flexibility, balance
+  METABOLIC   // nutrition, energy
+  COGNITION   // focus, mood (Phase 2)
+  SUPPLEMENTS // protocols (Phase 2)
+}
+
+// Pillar Progress Tracking
+model PillarProgress {
+  id        String    @id @default(uuid())
+  userId    String
+  pillar    Pillar
+  day       Int
+  metrics   Json      // { sleep_hours?: number, steps?: number, mood?: number, ... }
+  notes     String?
+  createdAt DateTime  @default(now())
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, pillar, day])
+  @@index([userId])
+}
+
+// Protocol State Machine
+model ProtocolState {
+  id              String    @id @default(uuid())
+  userId          String
+  currentDay      Int       @default(1)
+  pillarStates    Json      // { RECOVERY: { level: number, streak: number }, ... }
+  completedActions Json     // action IDs completed
+  skippedActions   Json     // { actionId: reason }
+  adaptationLog    Json     // { adaptations made based on user input }
+  updatedAt       DateTime  @updatedAt
+  
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId])
+}
+
+// Chat Messages (Ooddle conversations)
+model ChatMessage {
+  id        String    @id @default(uuid())
+  userId    String
+  role      MessageRole
+  content   String
+  metadata  Json?     // { actions_suggested?: [], tools_used?: [] }
+  tokens    Int?      // for cost tracking
+  createdAt DateTime  @default(now())
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+}
+
+enum MessageRole {
+  USER
+  OODDLE
+  SYSTEM
+}
+
+// Push Notifications
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  data      Json?     // { actionId?: string, pillar?: string }
+  read      Boolean   @default(false)
+  sentAt    DateTime  @default(now())
+  
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, read])
+}
+
+enum NotificationType {
+  ACTION_REMINDER
+  DAY_COMPLETE
+  STREAK_ALERT
+  OODDLE_MESSAGE
+}
+
+// Health Protocols (RAG content)
+model HealthProtocol {
+  id          String    @id @default(uuid())
+  title       String
+  pillar      Pillar
+  content     String    // full protocol text
+  summary     String?   // for embedding
+  embedding   Unsupported("vector(1536)")? // pgvector column
+  duration    Int?      // days
+  difficulty  Difficulty @default(BEGINNER)
+  tags        String[]  // ["sleep", "meditation", "morning"]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@index([pillar])
+}
+
+enum Difficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
